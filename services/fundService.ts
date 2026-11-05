@@ -126,7 +126,14 @@ export function fetchFundDetails(code: string): Promise<{ name: string; realTime
         const script = document.createElement('script');
         script.src = `https://gz-fund.10jqka.com.cn/?module=api&controller=index&action=chart&info=${varName}&start=${mmdd}&_=${Date.now()}`;
         script.charset = 'utf-8';
+        // 2026-11-05 同花顺常无响应挂起：3 秒未返回即判失败，交给下方新浪备用源
+        const timer = setTimeout(() => {
+            script.onload = script.onerror = null;
+            document.head.removeChild(script);
+            reject(new Error('timeout'));
+        }, 3000);
         script.onload = () => {
+            clearTimeout(timer);
             document.head.removeChild(script);
             try {
                 const payload: string = (window as any)[varName];
@@ -158,6 +165,7 @@ export function fetchFundDetails(code: string): Promise<{ name: string; realTime
             }
         };
         script.onerror = () => {
+            clearTimeout(timer);
             document.head.removeChild(script);
             reject(new Error('network_error'));
         };
@@ -184,7 +192,9 @@ export function fetchFundDetails(code: string): Promise<{ name: string; realTime
         // 主源无今日盘中点 → 试新浪；新浪也没有则保留主源结果（名称有效、无估值）
         return fetchSina().then(d => { fundDetailsCache[code] = d.realTimeData ? d : details; return fundDetailsCache[code]; })
             .catch(() => { fundDetailsCache[code] = details; return details; });
-    }).catch(error => {
+    }).catch(() => fetchSina().catch(() => undefined).then(sina => {
+        // 主源请求失败 → 同样先试新浪，避免空白或停留在旧估值
+        if (sina?.realTimeData) { fundDetailsCache[code] = sina; return sina; }
         const cachedData = fundDetailsCache[code];
         if (cachedData && cachedData.realTimeData) {
             return cachedData;
@@ -193,7 +203,7 @@ export function fetchFundDetails(code: string): Promise<{ name: string; realTime
              fundDetailsCache[code] = fallbackDetails;
              return fallbackDetails;
         });
-    });
+    }));
 
     return robustFetch;
 }
