@@ -273,8 +273,8 @@ const PortfolioSnapshotTable: React.FC<PortfolioSnapshotTableProps> = ({ snapsho
     { key: 'totalSellRealizedProfit', title: '落袋', render: d => <div className={getProfitColor(d.totalSellRealizedProfit)}>{formatSmartAmount(d.totalSellRealizedProfit)}<span className="text-gray-500 text-[10px]">|{d.realizedProfitPercent.toFixed(1)}%</span></div> },
     { key: 'netAmountChange', title: '操作金额', render: d => <div className={getProfitColor(d.netAmountChange)}>{formatInteger(d.netAmountChange)}</div> },
     { key: 'marketValueChange', title: '总值变动', render: d => <div className={getProfitColor(d.marketValueChange)}>{formatInteger(d.marketValueChange)}</div> },
-    { key: 'operationProfit', title: '操作收益', render: d => <div className={getProfitColor(d.operationProfit)}>{formatSmartAmount(d.operationProfit)}<span className="text-gray-500 text-[10px]">|{formatSmartPercentage(d.profitPerHundred)}</span></div> },
-    { key: 'profitCaused', title: '造成盈亏', render: d => <div className={getProfitColor(d.profitCaused)}>{formatSmartAmount(d.profitCaused)}<span className="text-gray-500 text-[10px]">|{formatSmartPercentage(d.profitCausedPerHundred)}</span></div> },
+    { key: 'operationProfit', title: '历史操作收益', render: d => <div className={getProfitColor(d.operationProfit)}>{formatSmartAmount(d.operationProfit)}<span className="text-gray-500 text-[10px]">|{formatSmartPercentage(d.profitPerHundred)}</span></div> },
+    { key: 'profitCaused', title: '造成今日盈亏', render: d => <div className={getProfitColor(d.profitCaused)}>{formatSmartAmount(d.profitCaused)}<span className="text-gray-500 text-[10px]">|{formatSmartPercentage(d.profitCausedPerHundred)}</span></div> },
     { key: 'operationEffect', title: '操作效果', render: d => <div className={getProfitColor(d.operationEffect)}>{formatPercentage(d.operationEffect)}</div> },
   ];
 
