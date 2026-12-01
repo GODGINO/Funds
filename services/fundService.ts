@@ -105,6 +105,41 @@ if (!(window as any)._fundDetailsCache) {
 const fundDetailsCache: { [code: string]: { name: string; realTimeData?: RealTimeData } } = (window as any)._fundDetailsCache;
 
 
+
+// 2026-12-01 Netlify 函数调用量治理：新浪备用源批量合并 + 60 秒前端缓存。
+// 同一事件循环内（40ms 窗口）请求的所有代码合并成一次 /fu 调用（每次最多 80 只），
+// 代码排序后拼 URL、不加时间戳，配合函数端 CDN 缓存，多页面、多次刷新在 60 秒内只算一次调用。
+const SINA_CACHE_MS = 60 * 1000;
+const _sinaCache: { [code: string]: { ts: number; q: any } } = {};
+let _sinaPending: { [code: string]: Array<{ resolve: (q: any) => void; reject: (e: any) => void }> } = {};
+let _sinaTimer: ReturnType<typeof setTimeout> | null = null;
+function _sinaFlush(): void {
+    const pending = _sinaPending; _sinaPending = {}; _sinaTimer = null;
+    const codes = Object.keys(pending).sort();
+    for (let i = 0; i < codes.length; i += 80) {
+        const chunk = codes.slice(i, i + 80);
+        fetch(`/.netlify/functions/fu?codes=${chunk.join(',')}`)
+            .then(r => (r.ok ? r.json() : Promise.reject(new Error(`fu HTTP ${r.status}`))))
+            .then((j: any) => {
+                const ts = Date.now();
+                for (const c of chunk) {
+                    const q = j ? j[c] : undefined;
+                    _sinaCache[c] = { ts, q };
+                    pending[c].forEach(p => p.resolve(q));
+                }
+            })
+            .catch(e => { for (const c of chunk) pending[c].forEach(p => p.reject(e)); });
+    }
+}
+function sinaBatchGet(code: string): Promise<any> {
+    const hit = _sinaCache[code];
+    if (hit && Date.now() - hit.ts < SINA_CACHE_MS) return Promise.resolve(hit.q);
+    return new Promise((resolve, reject) => {
+        (_sinaPending[code] = _sinaPending[code] || []).push({ resolve, reject });
+        if (!_sinaTimer) _sinaTimer = setTimeout(_sinaFlush, 40);
+    });
+}
+
 // 2026-07-21 实时估值换源：东财 fundgz.1234567.com.cn 已下线(301→notfound，行业性下架盘中估值)。
 // 新源：同花顺 gz-fund.10jqka.com.cn 分钟级估值(逆向自 Fishing Funds 同花顺-爱基金源)。
 // 返回 JS 全局变量赋值(vm_fd_{hqcode}='...')，天生适配 script 标签注入绕 CORS(同旧 JSONP 方式)。
@@ -173,14 +208,12 @@ export function fetchFundDetails(code: string): Promise<{ name: string; realTime
     });
 
     // 2026-10-09 备用源：同花顺当日不推盘中点时，经 Netlify Function 代理新浪 fu_ 估值（浏览器直连会 403）。
+    // 2026-12-01 降调用量：改为批量（sinaBatchGet 把同一轮的所有代码合并成一次请求）+ 前端 60 秒缓存。
     const fetchSina = (): Promise<{ name: string; realTimeData?: RealTimeData }> => {
         const cachedName = HQCODE_MAP[code]?.name || fundDetailsCache[code]?.name || code;
         const now = new Date();
         const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        return fetch(`/.netlify/functions/fu?codes=${code}&_=${Date.now()}`)
-            .then(r => (r.ok ? r.json() : Promise.reject(new Error(`fu HTTP ${r.status}`))))
-            .then((j: any) => {
-                const q = j && j[code];
+        return sinaBatchGet(code).then((q: any) => {
                 if (!q || q.dataDate !== today) return { name: cachedName, realTimeData: undefined };
                 const realTimeData: RealTimeData = { estimatedNAV: q.estimatedNAV, estimatedChange: q.estimatedChange, estimationTime: q.estimationTime };
                 return { name: q.name || cachedName, realTimeData };

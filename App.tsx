@@ -94,12 +94,17 @@ const validatePositions = (data: any): data is UserPosition[] => {
     return true;
 };
 
+// 2026-12-01 降 Netlify 调用量：只在交易时段（工作日 9:30–11:30、13:00–15:05，含收盘后一次补刷）且页面在前台时自动刷新
 const shouldAutoRefresh = (): boolean => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
     const now = new Date();
     const dayOfWeek = now.getDay();
-    const hour = now.getHours();
-    return dayOfWeek >= 1 && dayOfWeek <= 5 && hour >= 9 && hour < 18;
+    if (dayOfWeek < 1 || dayOfWeek > 5) return false;
+    const m = now.getHours() * 60 + now.getMinutes();
+    return (m >= 9 * 60 + 30 && m <= 11 * 60 + 30) || (m >= 13 * 60 && m <= 15 * 60 + 5);
 };
+const AUTO_REFRESH_MS = 5 * 60 * 1000;
+let lastRealtimeRefreshAt = 0;
 
 const isMobileDevice = (): boolean => {
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
@@ -396,6 +401,7 @@ const App: React.FC = () => {
   
   const handleRefresh = useCallback(async () => {
     if (funds.length === 0) return;
+    lastRealtimeRefreshAt = Date.now();
     setLastRefreshTime(getCurrentTimeString());
     setIsRefreshing(true); setError(null);
     const indexPromise = fetchIndexData();
@@ -461,10 +467,21 @@ const App: React.FC = () => {
           // 今日已全量过：仅进行轻量实时刷新
           handleRefresh();
       }
-    }, 3 * 60 * 1000);
+    }, AUTO_REFRESH_MS);
     
     return () => clearInterval(intervalId);
   }, [handleRefresh, handleFullReload, isRefreshing, isLoading, isAppLoading]);
+
+  // 2026-12-01 页面切回前台时：交易时段内且距上次刷新超过一个周期，才补刷一次（后台期间不刷）
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || isRefreshing || isLoading || isAppLoading) return;
+      if (!shouldAutoRefresh() || Date.now() - lastRealtimeRefreshAt < AUTO_REFRESH_MS) return;
+      if (localStorage.getItem(LAST_FULL_RELOAD_KEY) === getLocalDateString()) handleRefresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [handleRefresh, isRefreshing, isLoading, isAppLoading]);
 
   useEffect(() => {
     document.body.style.cursor = (isLoading || isRefreshing || isAppLoading) ? 'wait' : 'default';
