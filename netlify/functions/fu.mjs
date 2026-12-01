@@ -6,7 +6,7 @@ export default async (req) => {
   const codes = [...new Set((url.searchParams.get('codes') || '').split(',').map(s => s.trim()).filter(s => /^\d{6}$/.test(s)))].sort().slice(0, 80);
   const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
   // 2026-12-01 降调用量：成功响应让 Netlify CDN 缓存 60 秒（缓存命中不触发函数），浏览器缓存 30 秒；缓存键只看 codes 参数
-  const okHeaders = { ...headers, 'Cache-Control': 'public, max-age=30', 'Netlify-CDN-Cache-Control': 'public, s-maxage=60, stale-while-revalidate=30', 'Netlify-Vary': 'query=codes' };
+  const okHeaders = { ...headers, 'Cache-Control': 'public, max-age=30', 'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=60, stale-while-revalidate=30', 'Netlify-Vary': 'query=codes' };
   if (!codes.length) return new Response('{}', { status: 400, headers });
   try {
     const resp = await fetch(`https://hq.sinajs.cn/list=${codes.map(c => 'fu_' + c).join(',')}`, {
